@@ -1,8 +1,10 @@
 package com.inmaytide.orbit.core.module.dictionary.domain;
 
+import com.inmaytide.orbit.framework.core.domain.Entity;
 import com.inmaytide.orbit.framework.core.domain.dto.TreeNode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.util.List;
 
@@ -11,8 +13,9 @@ import java.util.List;
  * @since 2026/11/6
  */
 @Data
+@EqualsAndHashCode(callSuper = true)
 @Schema(name = "数据字典分类")
-public class DictionaryCategoryVO {
+public class DictionaryCategoryVO extends Entity {
 
     @Schema(description = "上级分类主键标识, 根目录为NULL")
     private String parentId;
