@@ -2,6 +2,7 @@ package com.inmaytide.orbit.core.module.operationlog.job;
 
 import com.inmaytide.orbit.core.module.operationlog.service.OperationLogCleanupService;
 import com.inmaytide.orbit.framework.scheduler.AbstractJob;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.time.StopWatch;
 import org.quartz.DisallowConcurrentExecution;
@@ -20,7 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 @DisallowConcurrentExecution
 public class OperationLogCleanupJob extends AbstractJob {
 
-    @Autowired
+    @Resource
     private OperationLogCleanupService cleanupService;
 
     @Override
@@ -31,11 +32,6 @@ public class OperationLogCleanupJob extends AbstractJob {
     @Override
     public Logger getLogger() {
         return log;
-    }
-
-    @Override
-    public String getName() {
-        return "operation-log-cleanup";
     }
 
     @Override
