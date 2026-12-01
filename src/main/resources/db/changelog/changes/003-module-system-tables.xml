@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="001-create-system-property-table" author="inmaytide" objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="system_property"/>
+            </not>
+        </preConditions>
+        <createTable tableName="system_property" remarks="系统属性配置表">
+            <column name="id" type="varchar(32)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tenant_id" type="varchar(32)" defaultValue="0" remarks="租户ID，0=全局默认">
+                <constraints nullable="false"/>
+            </column>
+            <column name="property_key" type="varchar(128)" remarks="属性键">
+                <constraints nullable="false"/>
+            </column>
+            <column name="property_value" type="varchar(1024)" remarks="属性值"/>
+            <column name="description" type="varchar(256)" remarks="描述"/>
+            <!-- 审计字段 -->
+            <column name="created_by" type="varchar(32)" remarks="创建人"/>
+            <column name="created_at" type="timestamp" defaultValueDate="now()" remarks="创建时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="varchar(32)" remarks="更新人"/>
+            <column name="updated_at" type="timestamp" defaultValueDate="now()" remarks="更新时间">
+                <constraints nullable="false"/>
+            </column>
+            <column name="version" type="int" defaultValueNumeric="0" remarks="乐观锁版本">
+                <constraints nullable="false"/>
+            </column>
+            <column name="deleted" type="int" defaultValueNumeric="0" remarks="逻辑删除：0=未删除，1=已删除">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="system_property" indexName="idx_system_property_tenant_key">
+            <column name="tenant_id"/>
+            <column name="property_key"/>
+        </createIndex>
+        <sql>
+            INSERT INTO `core`.`system_property` (`id`, `tenant_id`, `property_key`, `property_value`, `description`, `created_by`, `created_at`, `updated_by`, `updated_at`, `version`, `deleted`)
+                SELECT '019a8f42c7b071a2a5d3e9c4816f0b24', '0', 'operation-log.retention-days', '180', '操作日志保留天数（全局默认）', '9999', '2026-12-01 00:00:00', '9999', '2026-12-01 00:00:00', 0, 0
+                FROM DUAL
+                WHERE NOT EXISTS (SELECT 1 FROM `core`.`system_property` WHERE `tenant_id` = '0' AND `property_key` = 'operation-log.retention-days');
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

@@ -3,3 +3,5 @@ databaseChangeLog:
         file: db/changelog/changes/001-module-dictionary-tables.xml
     - include:
         file: db/changelog/changes/002-module-operation-logs-tables.xml
+    - include:
+        file: db/changelog/changes/003-module-system-tables.xml
