@@ -3,7 +3,7 @@
         xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
-    
+
     <changeSet id="001-create-operation-log-table" author="inmaytide">
         <createTable tableName="operation_log" remarks="操作审计日志">
             <column name="id" type="varchar(32)">
@@ -48,5 +48,12 @@
             <column name="created_at" type="timestamp" remarks="入库时间"/>
         </createTable>
     </changeSet>
-    
+
+    <changeSet id="004-add-operation-log-cleanup-index" author="inmaytide">
+        <createIndex tableName="operation_log" indexName="idx_operation_log_tenant_operated_at">
+            <column name="tenant_id"/>
+            <column name="operated_at"/>
+        </createIndex>
+    </changeSet>
+
 </databaseChangeLog>

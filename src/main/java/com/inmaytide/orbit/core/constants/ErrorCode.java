@@ -24,7 +24,10 @@ public enum ErrorCode implements com.inmaytide.orbit.framework.core.exception.Er
     DICTIONARY_ITEM_PARENT_INVALID(HttpStatus.BAD_REQUEST, "dictionary_item_parent_invalid", "数据字典项的父级不合法"),
     DICTIONARY_ITEM_CATEGORY_IMMUTABLE(HttpStatus.BAD_REQUEST, "dictionary_item_category_immutable", "不允许修改字典项所属分类"),
     DICTIONARY_ITEM_LEVEL_EXCEEDED(HttpStatus.BAD_REQUEST, "dictionary_item_level_exceeded", "超出数据字典分类允许的最大层级"),
-    DICTIONARY_ITEM_HAS_CHILDREN(HttpStatus.BAD_REQUEST, "dictionary_item_has_children", "存在子字典项，无法删除");
+    DICTIONARY_ITEM_HAS_CHILDREN(HttpStatus.BAD_REQUEST, "dictionary_item_has_children", "存在子字典项，无法删除"),
+    SYSTEM_PROPERTY_NOT_FOUND(HttpStatus.NOT_FOUND, "system_property_not_found", "未找到指定的系统属性"),
+    SYSTEM_PROPERTY_TENANT_FORBIDDEN(HttpStatus.FORBIDDEN, "system_property_tenant_forbidden", "无权操作指定租户的系统属性"),
+    SYSTEM_PROPERTY_VALUE_INVALID(HttpStatus.BAD_REQUEST, "system_property_value_invalid", "系统属性值不合法");
 
     private final HttpStatus httpStatus;
 
