@@ -15,6 +15,7 @@ spring:
         file-extension: yml
   config:
     import:
+      - optional:nacos:core.yml
       - nacos:datasource.yml
       - nacos:security.yml
       - nacos:kafka.yml
@@ -87,11 +88,13 @@ application:
       username: ${datasource.mysql.username}
       password: ${datasource.mysql.password}
 
-  # Set MinIO expiration on system-file-uploads/ to collect abandoned parts.
+  # Set SeaweedFS expiration on system-file-uploads/ to collect abandoned parts.
   # Allow enough time for active uploads to finish before deleting any part.
+  # Enable abort of incomplete multipart uploads for interrupted server-side assembly.
   file-library:
     enabled: ${ORBIT_FILE_LIBRARY_ENABLED:false}
-    endpoint: ${ORBIT_MINIO_ENDPOINT:}
-    access-key: ${ORBIT_MINIO_ACCESS_KEY:}
-    secret-key: ${ORBIT_MINIO_SECRET_KEY:}
-    bucket: ${ORBIT_MINIO_BUCKET:orbit-system-files}
+    endpoint: ${ORBIT_SEAWEEDFS_S3_ENDPOINT:}
+    access-key: ${ORBIT_SEAWEEDFS_S3_ACCESS_KEY:}
+    secret-key: ${ORBIT_SEAWEEDFS_S3_SECRET_KEY:}
+    region: ${ORBIT_SEAWEEDFS_S3_REGION:us-east-1}
+    bucket: ${ORBIT_SEAWEEDFS_S3_BUCKET:orbit-system-files}

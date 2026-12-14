@@ -6,16 +6,6 @@ import com.inmaytide.orbit.core.module.file.domain.FileVerificationStatus;
 import com.inmaytide.orbit.core.module.file.repository.FileMetaRepository;
 import com.inmaytide.orbit.core.module.file.service.FileMetaService;
 import com.inmaytide.orbit.core.module.file.service.impl.FileMetaServiceImpl;
-import io.minio.ComposeObjectArgs;
-import io.minio.GetObjectArgs;
-import io.minio.GetObjectResponse;
-import io.minio.MinioClient;
-import io.minio.PutObjectArgs;
-import io.minio.RemoveObjectsArgs;
-import io.minio.StatObjectArgs;
-import io.minio.errors.ErrorResponseException;
-import io.minio.messages.ErrorResponse;
-import okhttp3.Headers;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.redisson.api.RLock;
@@ -25,6 +15,24 @@ import org.redisson.client.codec.StringCodec;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
+import software.amazon.awssdk.services.s3.model.CopyPartResult;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.UploadPartCopyRequest;
+import software.amazon.awssdk.services.s3.model.UploadPartCopyResponse;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +51,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -51,9 +60,9 @@ class SystemFileServiceTest {
 
     private static final String HASH = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     private final FileMetaRepository repository = mock(FileMetaRepository.class);
-    private final MinioClient minio = mock(MinioClient.class);
+    private final S3Client storage = mock(S3Client.class);
     private final RedissonClient redisson = mock(RedissonClient.class);
-    private final FileMetaService service = new FileMetaServiceImpl(repository, minio, redisson, "files", Runnable::run);
+    private final FileMetaService service = new FileMetaServiceImpl(repository, storage, redisson, "files", Runnable::run);
     private final MockMultipartFile upload = new MockMultipartFile(
             "file", "test.txt", "text/plain", "abc".getBytes(StandardCharsets.UTF_8));
 
@@ -67,7 +76,7 @@ class SystemFileServiceTest {
         when(repository.selectOne(any())).thenReturn(file);
 
         assertEquals("existing", service.match(HASH.toUpperCase(Locale.ROOT)).id());
-        verifyNoInteractions(minio, redisson);
+        verifyNoInteractions(storage, redisson);
     }
 
     /** Verifies that duplicate multipart content skips object writes. */
@@ -81,7 +90,7 @@ class SystemFileServiceTest {
         when(repository.selectOne(any())).thenReturn(file);
 
         assertEquals("existing", service.upload(upload, null).id());
-        verifyNoInteractions(minio);
+        verifyNoInteractions(storage);
         verify(lock).unlock();
     }
 
@@ -89,11 +98,7 @@ class SystemFileServiceTest {
     @Test
     void newContentIsStoredUnderItsComputedHash() throws Exception {
         RLock lock = acquireHashLock();
-        ErrorResponseException missingObject = mock(ErrorResponseException.class);
-        ErrorResponse response = mock(ErrorResponse.class);
-        when(missingObject.errorResponse()).thenReturn(response);
-        when(response.code()).thenReturn("NoSuchKey");
-        when(minio.statObject(any(StatObjectArgs.class))).thenThrow(missingObject);
+        when(storage.headObject(any(HeadObjectRequest.class))).thenThrow(S3Exception.builder().statusCode(404).build());
         when(repository.insert(any(FileMeta.class))).thenAnswer(call -> {
             FileMeta file = call.getArgument(0);
             file.setId("created");
@@ -107,9 +112,9 @@ class SystemFileServiceTest {
         assertEquals(3, result.sizeBytes());
         assertEquals("txt", result.extension());
         assertEquals(FileVerificationStatus.VERIFIED, result.verificationStatus());
-        var put = ArgumentCaptor.forClass(PutObjectArgs.class);
-        verify(minio).putObject(put.capture());
-        assertEquals(HASH, put.getValue().object());
+        var put = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(storage).putObject(put.capture(), any(RequestBody.class));
+        assertEquals(HASH, put.getValue().key());
         assertEquals("files", put.getValue().bucket());
         verify(lock).unlock();
     }
@@ -120,7 +125,7 @@ class SystemFileServiceTest {
         var exception = assertThrows(ResponseStatusException.class, () -> service.upload(upload, "0".repeat(64)));
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        verifyNoInteractions(repository, minio, redisson);
+        verifyNoInteractions(repository, storage, redisson);
     }
 
     /** Verifies that a full-file digest is checked in part order before publication. */
@@ -134,22 +139,25 @@ class SystemFileServiceTest {
         var state = new HashMap<>(Map.of("name", "archive.ZIP", "size", Long.toString(first.length + last.length),
                 "sha256", hash, "bucket", "files", "part:2", "1", "part:1", "1"));
         var queue = new ArrayDeque<Runnable>();
-        var splitService = new FileMetaServiceImpl(repository, minio, redisson, "files", queue::add);
+        var splitService = new FileMetaServiceImpl(repository, storage, redisson, "files", queue::add);
         useUploadSession(state);
 
         String prefix = "system-file-uploads/session/";
-        when(minio.getObject(any(GetObjectArgs.class))).thenAnswer(call -> {
-            GetObjectArgs args = call.getArgument(0);
-            byte[] body = (prefix + "1").equals(args.object()) ? first : last;
-            return new GetObjectResponse(new Headers.Builder().build(), "files", null, args.object(),
+        when(storage.getObject(any(GetObjectRequest.class))).thenAnswer(call -> {
+            GetObjectRequest args = call.getArgument(0);
+            byte[] body = (prefix + "1").equals(args.key()) ? first : last;
+            return new ResponseInputStream<>(GetObjectResponse.builder().eTag(args.key()).build(),
                     new ByteArrayInputStream(body));
         });
-        ErrorResponseException missingObject = mock(ErrorResponseException.class);
-        ErrorResponse response = mock(ErrorResponse.class);
-        when(missingObject.errorResponse()).thenReturn(response);
-        when(response.code()).thenReturn("NoSuchKey");
-        when(minio.statObject(any(StatObjectArgs.class))).thenThrow(missingObject);
-        when(minio.removeObjects(any(RemoveObjectsArgs.class))).thenReturn(List.of());
+        when(storage.headObject(any(HeadObjectRequest.class))).thenThrow(S3Exception.builder().statusCode(404).build());
+        when(storage.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder().uploadId("assembly").build());
+        when(storage.uploadPartCopy(any(UploadPartCopyRequest.class))).thenAnswer(call -> {
+            UploadPartCopyRequest request = call.getArgument(0);
+            return UploadPartCopyResponse.builder().copyPartResult(
+                    CopyPartResult.builder().eTag("copied-" + request.partNumber()).build()).build();
+        });
+        when(storage.deleteObjects(any(DeleteObjectsRequest.class))).thenReturn(DeleteObjectsResponse.builder().build());
         when(repository.insert(any(FileMeta.class))).thenAnswer(call -> {
             FileMeta file = call.getArgument(0);
             file.setId("created");
@@ -161,7 +169,7 @@ class SystemFileServiceTest {
 
         assertEquals(FileUploadStatus.Phase.VERIFYING, pending.phase());
         assertEquals(List.of(1, 2), pending.uploadedParts());
-        verifyNoInteractions(minio);
+        verifyNoInteractions(storage);
         queue.remove().run();
 
         var completed = splitService.uploadStatus("session");
@@ -170,11 +178,17 @@ class SystemFileServiceTest {
         assertEquals("created", completed.file().id());
         assertEquals("zip", completed.file().extension());
         assertEquals(FileVerificationStatus.VERIFIED, completed.file().verificationStatus());
-        var compose = ArgumentCaptor.forClass(ComposeObjectArgs.class);
-        verify(minio).composeObject(compose.capture());
-        assertEquals(hash, compose.getValue().object());
-        assertEquals(List.of(prefix + "1", prefix + "2"), compose.getValue().sources().stream()
-                .map(source -> source.object()).toList());
+        var copies = ArgumentCaptor.forClass(UploadPartCopyRequest.class);
+        verify(storage, times(2)).uploadPartCopy(copies.capture());
+        assertEquals(List.of(prefix + "1", prefix + "2"),
+                copies.getAllValues().stream().map(UploadPartCopyRequest::sourceKey).toList());
+        assertEquals(List.of(prefix + "1", prefix + "2"),
+                copies.getAllValues().stream().map(UploadPartCopyRequest::copySourceIfMatch).toList());
+        var complete = ArgumentCaptor.forClass(CompleteMultipartUploadRequest.class);
+        verify(storage).completeMultipartUpload(complete.capture());
+        assertEquals(hash, complete.getValue().key());
+        assertEquals(List.of("copied-1", "copied-2"), complete.getValue().multipartUpload().parts().stream()
+                .map(CompletedPart::eTag).toList());
         assertEquals(FileUploadStatus.Phase.COMPLETED, splitService.completeUpload("session").phase());
     }
 
@@ -184,8 +198,8 @@ class SystemFileServiceTest {
         var state = new HashMap<>(Map.of("name", "test.txt", "size", "3", "sha256", "0".repeat(64),
                 "bucket", "files", "part:1", "1"));
         useUploadSession(state);
-        when(minio.getObject(any(GetObjectArgs.class))).thenReturn(new GetObjectResponse(
-                new Headers.Builder().build(), "files", null, "system-file-uploads/session/1",
+        when(storage.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+                GetObjectResponse.builder().eTag("part").build(),
                 new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8))));
 
         var status = service.completeUpload("session");
@@ -193,8 +207,32 @@ class SystemFileServiceTest {
         assertEquals(FileUploadStatus.Phase.FAILED, status.phase());
         assertEquals("Uploaded parts do not match the file size or SHA-256", status.failure());
         assertEquals(List.of(1), status.uploadedParts());
-        verify(minio, never()).composeObject(any());
+        verify(storage, never()).createMultipartUpload(any(CreateMultipartUploadRequest.class));
         verifyNoInteractions(repository);
+    }
+
+    /** Verifies that a failed copy aborts assembly and leaves the staged bytes available for retry. */
+    @Test
+    void splitCompletionAbortsTheDestinationUploadIfCopyFails() throws Exception {
+        var state = new HashMap<>(Map.of("name", "test.txt", "size", "3", "sha256", HASH,
+                "bucket", "files", "part:1", "1"));
+        useUploadSession(state);
+        when(storage.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+                GetObjectResponse.builder().eTag("part").build(),
+                new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8))));
+        when(storage.headObject(any(HeadObjectRequest.class))).thenThrow(S3Exception.builder().statusCode(404).build());
+        when(storage.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder().uploadId("assembly").build());
+        when(storage.uploadPartCopy(any(UploadPartCopyRequest.class))).thenThrow(S3Exception.builder().statusCode(412).build());
+
+        assertEquals(FileUploadStatus.Phase.FAILED, service.completeUpload("session").phase());
+
+        var abort = ArgumentCaptor.forClass(AbortMultipartUploadRequest.class);
+        verify(storage).abortMultipartUpload(abort.capture());
+        assertEquals("assembly", abort.getValue().uploadId());
+        assertEquals(HASH, abort.getValue().key());
+        verify(storage, never()).deleteObjects(any(DeleteObjectsRequest.class));
+        verify(repository, never()).insert(any(FileMeta.class));
     }
 
     /**

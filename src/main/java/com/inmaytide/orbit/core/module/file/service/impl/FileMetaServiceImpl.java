@@ -6,9 +6,6 @@ import com.inmaytide.orbit.core.module.file.domain.*;
 import com.inmaytide.orbit.core.module.file.repository.FileMetaRepository;
 import com.inmaytide.orbit.core.module.file.service.FileMetaService;
 import com.inmaytide.orbit.framework.core.domain.dto.PageResult;
-import io.minio.*;
-import io.minio.errors.ErrorResponseException;
-import io.minio.messages.DeleteObject;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RMap;
@@ -23,8 +20,25 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.UploadPartCopyRequest;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -56,7 +70,7 @@ public class FileMetaServiceImpl implements FileMetaService {
     private static final int MAX_PARTS = 10_000;
 
     private final FileMetaRepository repository;
-    private final MinioClient minio;
+    private final S3Client storage;
     private final RedissonClient redisson;
     private final String bucket;
     private final Executor verificationExecutor;
@@ -65,16 +79,16 @@ public class FileMetaServiceImpl implements FileMetaService {
      * Creates the service for the configured object storage bucket.
      *
      * @param repository metadata repository
-     * @param minio private object storage client
+     * @param storage SeaweedFS S3 client
      * @param redisson distributed lock client
      * @param bucket bucket for new files
      * @param verificationExecutor executor for full-file verification
      */
-    public FileMetaServiceImpl(FileMetaRepository repository, MinioClient minio, RedissonClient redisson,
+    public FileMetaServiceImpl(FileMetaRepository repository, S3Client storage, RedissonClient redisson,
                                @Value("${application.file-library.bucket}") String bucket,
                                @Qualifier("fileMetaVerificationExecutor") TaskExecutor verificationExecutor) {
         this.repository = repository;
-        this.minio = minio;
+        this.storage = storage;
         this.redisson = redisson;
         this.bucket = bucket;
         this.verificationExecutor = new DelegatingSecurityContextTaskExecutor(verificationExecutor);
@@ -285,10 +299,10 @@ public class FileMetaServiceImpl implements FileMetaService {
         String sha256 = state.get("sha256");
         String sourceBucket = state.get("bucket");
         List<Integer> parts = uploadedParts(state);
-        List<ComposeSource> sources = verifyParts(uploadId, sourceBucket, parts, size, sha256,
+        List<VerifiedPart> sources = verifyParts(uploadId, sourceBucket, parts, size, sha256,
                 bytes -> session.fastPut(VERIFIED_BYTES, Long.toString(bytes)));
         FileMetaVO file = register(sha256, size, () -> state.get("name"),
-                (targetBucket, key) -> compose(sources, targetBucket, key));
+                (targetBucket, key) -> compose(sourceBucket, sources, targetBucket, key));
         session.fastPut("fileId", file.id());
         try {
             removeParts(uploadId, sourceBucket, parts);
@@ -383,7 +397,7 @@ public class FileMetaServiceImpl implements FileMetaService {
     @Override
     public InputStream open(FileMeta file) {
         try {
-            return minio.getObject(GetObjectArgs.builder().bucket(file.getBucket()).object(file.getSha256()).build());
+            return storage.getObject(GetObjectRequest.builder().bucket(file.getBucket()).key(file.getSha256()).build());
         } catch (Exception e) {
             throw storageFailure(e);
         }
@@ -445,13 +459,13 @@ public class FileMetaServiceImpl implements FileMetaService {
      */
     private void storeIfMissing(String targetBucket, String sha256, long size, BiConsumer<String, String> store) {
         try {
-            var object = minio.statObject(StatObjectArgs.builder().bucket(targetBucket).object(sha256).build());
-            if (object.size() != size) {
+            var object = storage.headObject(HeadObjectRequest.builder().bucket(targetBucket).key(sha256).build());
+            if (object.contentLength() != size) {
                 throw new IllegalStateException("Stored system file size does not match its metadata");
             }
             return;
-        } catch (ErrorResponseException e) {
-            if (!"NoSuchKey".equals(e.errorResponse().code())) {
+        } catch (S3Exception e) {
+            if (e.statusCode() != 404) {
                 throw storageFailure(e);
             }
         } catch (Exception e) {
@@ -468,9 +482,16 @@ public class FileMetaServiceImpl implements FileMetaService {
      * @param key destination object key
      */
     private void putPart(MultipartFile part, String targetBucket, String key) {
-        try (InputStream input = part.getInputStream()) {
-            minio.putObject(PutObjectArgs.builder().bucket(targetBucket).object(key)
-                    .contentType("application/octet-stream").stream(input, part.getSize(), -1).build());
+        try {
+            var request = PutObjectRequest.builder().bucket(targetBucket).key(key)
+                    .contentType("application/octet-stream").build();
+            storage.putObject(request, RequestBody.fromContentProvider(() -> {
+                try {
+                    return part.getInputStream();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }, part.getSize(), "application/octet-stream"));
         } catch (Exception e) {
             throw storageFailure(e);
         }
@@ -487,21 +508,26 @@ public class FileMetaServiceImpl implements FileMetaService {
      * @param progress reports cumulative bytes read after each part
      * @return validated sources for server-side composition
      */
-    private List<ComposeSource> verifyParts(String uploadId, String sourceBucket, List<Integer> parts,
+    private List<VerifiedPart> verifyParts(String uploadId, String sourceBucket, List<Integer> parts,
                                             long expectedSize, String sha256, LongConsumer progress) {
-        List<ComposeSource> sources = new ArrayList<>(parts.size());
+        List<VerifiedPart> sources = new ArrayList<>(parts.size());
         long bytes = 0;
         String digest;
         try {
             MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
             for (int part : parts) {
                 String key = partKey(uploadId, part);
-                try (var input = new DigestInputStream(minio.getObject(
-                        GetObjectArgs.builder().bucket(sourceBucket).object(key).build()), messageDigest)) {
+                try (var object = storage.getObject(
+                        GetObjectRequest.builder().bucket(sourceBucket).key(key).build())) {
+                    String eTag = object.response().eTag();
+                    if (eTag == null || eTag.isBlank()) {
+                        throw new IOException("Storage did not return an ETag for a temporary part");
+                    }
+                    var input = new DigestInputStream(object, messageDigest);
                     bytes += input.transferTo(OutputStream.nullOutputStream());
+                    sources.add(new VerifiedPart(key, eTag));
                 }
                 progress.accept(bytes);
-                sources.add(ComposeSource.builder().bucket(sourceBucket).object(key).build());
             }
             digest = HexFormat.of().formatHex(messageDigest.digest());
         } catch (Exception e) {
@@ -513,40 +539,71 @@ public class FileMetaServiceImpl implements FileMetaService {
         return sources;
     }
 
+    /** Identifies a temporary object and the exact version covered by digest verification. */
+    private record VerifiedPart(String key, String eTag) {}
+
     /**
-     * Assembles validated parts inside MinIO.
+     * Assembles verified objects with SeaweedFS server-side multipart copy.
      *
-     * @param sources parts in byte order
+     * @param sourceBucket temporary object bucket
+     * @param sources verified parts in byte order
      * @param targetBucket destination bucket
      * @param key canonical object key
      */
-    private void compose(List<ComposeSource> sources, String targetBucket, String key) {
+    private void compose(String sourceBucket, List<VerifiedPart> sources, String targetBucket, String key) {
+        String uploadId = null;
         try {
-            minio.composeObject(ComposeObjectArgs.builder().bucket(targetBucket).object(key)
-                    .headers(Map.of("Content-Type", "application/octet-stream")).sources(sources).build());
-        } catch (Exception e) {
+            uploadId = storage.createMultipartUpload(CreateMultipartUploadRequest.builder()
+                    .bucket(targetBucket).key(key).contentType("application/octet-stream").build()).uploadId();
+            List<CompletedPart> completed = new ArrayList<>(sources.size());
+            for (int index = 0; index < sources.size(); index++) {
+                VerifiedPart source = sources.get(index);
+                int number = index + 1;
+                var copy = storage.uploadPartCopy(UploadPartCopyRequest.builder()
+                        .sourceBucket(sourceBucket).sourceKey(source.key()).copySourceIfMatch(source.eTag())
+                        .destinationBucket(targetBucket).destinationKey(key).uploadId(uploadId)
+                        .partNumber(number).build()).copyPartResult();
+                if (copy == null || copy.eTag() == null || copy.eTag().isBlank()) {
+                    throw new IllegalStateException("Storage did not return an ETag for a copied part");
+                }
+                completed.add(CompletedPart.builder().partNumber(number).eTag(copy.eTag()).build());
+            }
+            storage.completeMultipartUpload(CompleteMultipartUploadRequest.builder().bucket(targetBucket)
+                    .key(key).uploadId(uploadId)
+                    .multipartUpload(CompletedMultipartUpload.builder().parts(completed).build()).build());
+        } catch (RuntimeException e) {
+            if (uploadId != null) {
+                try {
+                    storage.abortMultipartUpload(AbortMultipartUploadRequest.builder().bucket(targetBucket)
+                            .key(key).uploadId(uploadId).build());
+                } catch (RuntimeException abortFailure) {
+                    e.addSuppressed(abortFailure);
+                }
+            }
             throw storageFailure(e);
         }
     }
 
     /**
-     * Removes acknowledged temporary parts.
+     * Removes acknowledged temporary parts in S3 delete batches.
      *
      * @param uploadId session identifier
      * @param sourceBucket temporary object bucket
      * @param parts acknowledged indices
      */
     private void removeParts(String uploadId, String sourceBucket, List<Integer> parts) {
-        if (parts.isEmpty()) {
-            return;
-        }
-        var objects = parts.stream().map(part -> new DeleteObject(partKey(uploadId, part))).toList();
+        var objects = parts.stream()
+                .map(part -> ObjectIdentifier.builder().key(partKey(uploadId, part)).build()).toList();
         try {
-            for (var result : minio.removeObjects(RemoveObjectsArgs.builder().bucket(sourceBucket).objects(objects).build())) {
-                var error = result.get();
-                throw new IllegalStateException("Temporary file part deletion failed: " + error.code());
+            for (int offset = 0; offset < objects.size(); offset += 1000) {
+                var batch = objects.subList(offset, Math.min(offset + 1000, objects.size()));
+                var result = storage.deleteObjects(DeleteObjectsRequest.builder().bucket(sourceBucket)
+                        .delete(Delete.builder().objects(batch).quiet(true).build()).build());
+                if (result.hasErrors()) {
+                    throw new IllegalStateException("Temporary file part deletion failed: " + result.errors().getFirst().code());
+                }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             throw storageFailure(e);
         }
     }
