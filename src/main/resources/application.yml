@@ -34,6 +34,10 @@ spring:
           max-active: 8
           max-idle: 8
           min-idle: 0
+  servlet:
+    multipart:
+      max-file-size: ${ORBIT_FILE_MAX_SIZE:100MB}
+      max-request-size: ${ORBIT_FILE_MAX_REQUEST_SIZE:101MB}
   liquibase:
     enabled: true
     change-log: classpath:db/changelog/db.changelog-master.yml
@@ -83,3 +87,11 @@ application:
       username: ${datasource.mysql.username}
       password: ${datasource.mysql.password}
 
+  # Set MinIO expiration on system-file-uploads/ to collect abandoned parts.
+  # Allow enough time for active uploads to finish before deleting any part.
+  file-library:
+    enabled: ${ORBIT_FILE_LIBRARY_ENABLED:false}
+    endpoint: ${ORBIT_MINIO_ENDPOINT:}
+    access-key: ${ORBIT_MINIO_ACCESS_KEY:}
+    secret-key: ${ORBIT_MINIO_SECRET_KEY:}
+    bucket: ${ORBIT_MINIO_BUCKET:orbit-system-files}
