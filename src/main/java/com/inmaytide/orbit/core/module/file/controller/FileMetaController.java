@@ -1,5 +1,6 @@
 package com.inmaytide.orbit.core.module.file.controller;
 
+import com.inmaytide.orbit.core.module.file.domain.FileReference;
 import com.inmaytide.orbit.core.module.file.domain.FileUploadStatus;
 import com.inmaytide.orbit.core.module.file.domain.StartFileUploadRequest;
 import com.inmaytide.orbit.core.module.file.domain.FileMetaVO;
@@ -17,6 +18,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -153,6 +155,24 @@ public class FileMetaController {
     @GetMapping("/{id}")
     public FileMetaVO get(@PathVariable String id) {
         return FileMetaVO.from(service.get(id));
+    }
+
+    /**
+     * Lists current or historical business references visible in the caller's tenant.
+     *
+     * @param id file identifier
+     * @param history whether to include released references
+     * @param pageNumber one-based page number
+     * @param pageSize maximum records per page
+     * @return page of references
+     */
+    @PreAuthorize("hasRole('TENANT_ADMIN')")
+    @GetMapping("/{id}/references")
+    public PageResult<FileReference> references(@PathVariable String id,
+            @RequestParam(defaultValue = "false") boolean history,
+            @RequestParam(defaultValue = "1") @Min(1) int pageNumber,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
+        return service.references(id, history, pageNumber, pageSize);
     }
 
     /**

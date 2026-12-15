@@ -1,9 +1,11 @@
 package com.inmaytide.orbit.core.module.system.file.service;
 
+import com.inmaytide.orbit.core.module.file.client.FileReferenceUsage;
 import com.inmaytide.orbit.core.module.file.domain.FileMeta;
 import com.inmaytide.orbit.core.module.file.domain.FileUploadStatus;
 import com.inmaytide.orbit.core.module.file.domain.FileVerificationStatus;
 import com.inmaytide.orbit.core.module.file.repository.FileMetaRepository;
+import com.inmaytide.orbit.core.module.file.repository.FileReferenceRepository;
 import com.inmaytide.orbit.core.module.file.service.FileMetaService;
 import com.inmaytide.orbit.core.module.file.service.impl.FileMetaServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,11 @@ import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -60,11 +67,45 @@ class SystemFileServiceTest {
 
     private static final String HASH = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     private final FileMetaRepository repository = mock(FileMetaRepository.class);
+    private final FileReferenceRepository fileReferences = mock(FileReferenceRepository.class);
+    private final FileReferenceUsage references = mock(FileReferenceUsage.class);
     private final S3Client storage = mock(S3Client.class);
     private final RedissonClient redisson = mock(RedissonClient.class);
-    private final FileMetaService service = new FileMetaServiceImpl(repository, storage, redisson, "files", Runnable::run);
+    private final FileMetaService service = new FileMetaServiceImpl(repository, fileReferences, List.of(references), storage, redisson, "files", Runnable::run);
     private final MockMultipartFile upload = new MockMultipartFile(
             "file", "test.txt", "text/plain", "abc".getBytes(StandardCharsets.UTF_8));
+
+    /** Verifies that archiving an actively referenced file leaves its metadata untouched. */
+    @Test
+    void archiveRejectsFilesThatAreStillInUse() throws InterruptedException {
+        FileMeta file = new FileMeta();
+        file.setId("in-use");
+        when(repository.selectById("IN-USE")).thenReturn(file);
+        when(repository.lockById("in-use")).thenReturn(file);
+        when(references.hasActiveReferences("Bearer caller", "in-use")).thenReturn(true);
+        var lock = mock(RLock.class);
+        when(redisson.getLock("orbit:file-reference:in-use")).thenReturn(lock);
+        when(lock.tryLock(10, TimeUnit.SECONDS)).thenReturn(true);
+
+        TransactionSynchronizationManager.initSynchronization();
+        var security = SecurityContextHolder.createEmptyContext();
+        security.setAuthentication(new JwtAuthenticationToken(Jwt.withTokenValue("caller")
+                .header("alg", "RS256").claim("sub", "tester").build(), List.of()));
+        SecurityContextHolder.setContext(security);
+        try {
+            var error = assertThrows(ResponseStatusException.class, () -> service.archive("IN-USE"));
+
+            assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+            verify(repository, never()).updateById(any(FileMeta.class));
+            verify(lock, never()).unlock();
+            TransactionSynchronizationManager.getSynchronizations().forEach(
+                    synchronization -> synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+            verify(lock).unlock();
+        } finally {
+            SecurityContextHolder.clearContext();
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 
     /** Verifies that a hash lookup returns metadata without contacting storage. */
     @Test
@@ -139,7 +180,7 @@ class SystemFileServiceTest {
         var state = new HashMap<>(Map.of("name", "archive.ZIP", "size", Long.toString(first.length + last.length),
                 "sha256", hash, "bucket", "files", "part:2", "1", "part:1", "1"));
         var queue = new ArrayDeque<Runnable>();
-        var splitService = new FileMetaServiceImpl(repository, storage, redisson, "files", queue::add);
+        var splitService = new FileMetaServiceImpl(repository, fileReferences, List.of(references), storage, redisson, "files", queue::add);
         useUploadSession(state);
 
         String prefix = "system-file-uploads/session/";

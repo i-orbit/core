@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="001-create-file-reference-table" author="inmaytide">
+        <preConditions onFail="MARK_RAN"><not><tableExists tableName="file_reference"/></not></preConditions>
+        <sql><![CDATA[
+            CREATE TABLE file_reference (
+                id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                file_id VARCHAR(32) NOT NULL,
+                tenant_id VARCHAR(64) NOT NULL,
+                owner_type VARCHAR(32) NOT NULL,
+                owner_id VARCHAR(64) NOT NULL,
+                purpose VARCHAR(64) NOT NULL,
+                bound_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                released_at TIMESTAMP(6) NULL,
+                active_slot TINYINT GENERATED ALWAYS AS (IF(released_at IS NULL, 1, NULL)) STORED,
+                CONSTRAINT fk_file_reference_file FOREIGN KEY (file_id) REFERENCES file_meta(id),
+                UNIQUE KEY uk_file_reference_active_owner (tenant_id, owner_type, owner_id, purpose, active_slot),
+                KEY idx_file_reference_file_status (file_id, released_at),
+                KEY idx_file_reference_file_tenant (file_id, tenant_id, id)
+            ) ENGINE=InnoDB
+        ]]></sql>
+        <rollback><dropTable tableName="file_reference"/></rollback>
+    </changeSet>
+
+    <changeSet id="003-create-file-reference-receipt" author="inmaytide">
+        <createTable tableName="file_reference_receipt">
+            <column name="event_id" type="char(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+    <changeSet id="004-add-reference-key" author="inmaytide">
+        <sql><![CDATA[
+            ALTER TABLE file_reference
+                ADD COLUMN reference_key VARCHAR(64) NOT NULL DEFAULT 'DEFAULT',
+                DROP INDEX uk_file_reference_active_owner,
+                ADD UNIQUE KEY uk_file_reference_active_slot
+                    (tenant_id, owner_type, owner_id, purpose, reference_key, active_slot);
+        ]]></sql>
+    </changeSet>
+</databaseChangeLog>

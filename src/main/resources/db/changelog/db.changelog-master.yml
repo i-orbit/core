@@ -7,3 +7,5 @@ databaseChangeLog:
         file: db/changelog/changes/003-module-system-tables.xml
     - include:
         file: db/changelog/changes/004-module-file-meta.xml
+    - include:
+        file: db/changelog/changes/005-central-file-reference.xml

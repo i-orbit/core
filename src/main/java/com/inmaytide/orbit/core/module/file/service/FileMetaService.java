@@ -1,5 +1,6 @@
 package com.inmaytide.orbit.core.module.file.service;
 
+import com.inmaytide.orbit.core.module.file.domain.FileReference;
 import com.inmaytide.orbit.core.module.file.domain.FileMeta;
 import com.inmaytide.orbit.core.module.file.domain.FileUploadStatus;
 import com.inmaytide.orbit.core.module.file.domain.StartFileUploadRequest;
@@ -60,6 +61,17 @@ public interface FileMetaService {
      * @param id identifier of the active file
      */
     void archive(String id);
+
+    /**
+     * Lists references in the current tenant, including those for archived files.
+     *
+     * @param id file identifier
+     * @param history whether to include released references
+     * @param pageNumber one-based page number
+     * @param pageSize maximum records per page
+     * @return page of references
+     */
+    PageResult<FileReference> references(String id, boolean history, int pageNumber, int pageSize);
 
     /**
      * Starts a resumable upload or matches existing content.

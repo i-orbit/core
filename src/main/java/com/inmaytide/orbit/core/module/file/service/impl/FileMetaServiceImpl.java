@@ -2,10 +2,13 @@ package com.inmaytide.orbit.core.module.file.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.PageDTO;
+import com.inmaytide.orbit.core.module.file.client.FileReferenceUsage;
 import com.inmaytide.orbit.core.module.file.domain.*;
 import com.inmaytide.orbit.core.module.file.repository.FileMetaRepository;
+import com.inmaytide.orbit.core.module.file.repository.FileReferenceRepository;
 import com.inmaytide.orbit.core.module.file.service.FileMetaService;
 import com.inmaytide.orbit.framework.core.domain.dto.PageResult;
+import com.inmaytide.orbit.framework.security.SecurityUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RMap;
@@ -18,6 +21,11 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -70,6 +78,8 @@ public class FileMetaServiceImpl implements FileMetaService {
     private static final int MAX_PARTS = 10_000;
 
     private final FileMetaRepository repository;
+    private final FileReferenceRepository references;
+    private final List<FileReferenceUsage> referenceUsageSources;
     private final S3Client storage;
     private final RedissonClient redisson;
     private final String bucket;
@@ -79,15 +89,21 @@ public class FileMetaServiceImpl implements FileMetaService {
      * Creates the service for the configured object storage bucket.
      *
      * @param repository metadata repository
+     * @param references Core reference repository
+     * @param referenceUsageSources live usage checks for producers with pending events
      * @param storage SeaweedFS S3 client
      * @param redisson distributed lock client
      * @param bucket bucket for new files
      * @param verificationExecutor executor for full-file verification
      */
-    public FileMetaServiceImpl(FileMetaRepository repository, S3Client storage, RedissonClient redisson,
+    public FileMetaServiceImpl(FileMetaRepository repository, FileReferenceRepository references,
+                               List<FileReferenceUsage> referenceUsageSources,
+                               S3Client storage, RedissonClient redisson,
                                @Value("${application.file-library.bucket}") String bucket,
                                @Qualifier("fileMetaVerificationExecutor") TaskExecutor verificationExecutor) {
         this.repository = repository;
+        this.references = references;
+        this.referenceUsageSources = referenceUsageSources;
         this.storage = storage;
         this.redisson = redisson;
         this.bucket = bucket;
@@ -403,11 +419,83 @@ public class FileMetaServiceImpl implements FileMetaService {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void archive(String id) {
-        FileMeta file = get(id);
+        String canonicalId = get(id).getId();
+        lockForArchive(canonicalId);
+        FileMeta file = repository.lockById(canonicalId);
+        if (file == null || file.isArchived()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "System file not found");
+        }
+        if (references.hasActiveReferences(canonicalId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "System file is still in use");
+        }
+        // A committed business reference may still be waiting for its Kafka event.
+        for (FileReferenceUsage source : referenceUsageSources) {
+            Boolean inUse;
+            try {
+                inUse = source.hasActiveReferences(callerAuthorization(), canonicalId);
+            } catch (RestClientException e) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not verify file references", e);
+            }
+            if (inUse == null) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not verify file references");
+            }
+            if (inUse) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "System file is still in use");
+            }
+        }
         file.setArchived(true);
         update(file);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public PageResult<FileReference> references(String id, boolean history, int pageNumber, int pageSize) {
+        String tenant = SecurityUtils.getCurrentTenantId()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Tenant scope required"));
+        FileMeta file = repository.selectById(id);
+        if (file == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "System file not found");
+        }
+        var page = references.selectReferences(new PageDTO<>(pageNumber, pageSize), file.getId(), tenant, history);
+        return PageResult.<FileReference>withPageRequest(pageNumber, pageSize)
+                .total(page.getTotal()).elements(page.getRecords()).build();
+    }
+
+    /**
+     * Serializes archive transactions with new business references.
+     *
+     * @param id canonical file identifier shared with reference producers
+     */
+    private void lockForArchive(String id) {
+        var lock = redisson.getLock("orbit:file-reference:" + id);
+        try {
+            if (!lock.tryLock(10, TimeUnit.SECONDS)) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File reference is being modified; retry");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File archive was interrupted", e);
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                lock.unlock();
+            }
+        });
+    }
+
+    /**
+     * Returns the caller's bearer authorization for live usage requests.
+     *
+     * @return the authorization header value
+     */
+    private static String callerAuthorization() {
+        return SecurityUtils.getToken().map(token -> "Bearer " + token)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "User token required"));
     }
 
     /**
