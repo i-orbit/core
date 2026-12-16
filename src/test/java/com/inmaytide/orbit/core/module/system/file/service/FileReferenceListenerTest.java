@@ -55,5 +55,6 @@ class FileReferenceListenerTest {
 
         verify(references).releasePrevious(event);
         verify(references).bind(event);
+        verify(references).cancelReservation(event.fileId(), event.eventId().toString());
     }
 }

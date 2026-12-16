@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="add-file-retention-columns" author="inmaytide">
+        <addColumn tableName="file_meta">
+            <column name="last_accessed_at" type="TIMESTAMP(6)"/>
+            <column name="content_purged_at" type="TIMESTAMP(6)"/>
+        </addColumn>
+        <createIndex tableName="file_meta" indexName="idx_file_meta_purge_candidates">
+            <column name="content_purged_at"/>
+            <column name="last_accessed_at"/>
+            <column name="created_at"/>
+        </createIndex>
+    </changeSet>
+    <changeSet id="add-file-reference-reservations" author="inmaytide">
+        <createTable tableName="file_reference_reservation">
+            <column name="event_id" type="CHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="file_id" type="VARCHAR(32)">
+                <constraints nullable="false" foreignKeyName="fk_file_reference_reservation_file"
+                             references="file_meta(id)"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP(6)" defaultValueComputed="CURRENT_TIMESTAMP(6)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="file_reference_reservation" indexName="idx_file_reference_reservation_file">
+            <column name="file_id"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

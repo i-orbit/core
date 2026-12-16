@@ -55,12 +55,11 @@ public interface FileMetaService {
      */
     InputStream open(FileMeta file);
 
-    /**
-     * Archives the file while retaining its bytes for future reuse.
-     *
-     * @param id identifier of the active file
-     */
-    void archive(String id);
+    /** Reserves the given active file until the corresponding reference event reaches Core. */
+    void reserveReference(String id, String eventId);
+
+    /** Releases the given reservation after the producer rolls back. */
+    void cancelReferenceReservation(String id, String eventId);
 
     /**
      * Lists references in the current tenant, including those for archived files.

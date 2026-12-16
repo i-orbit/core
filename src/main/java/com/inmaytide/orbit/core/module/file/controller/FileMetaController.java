@@ -187,6 +187,7 @@ public class FileMetaController {
         var file = service.get(id);
         try (var input = service.open(file)) {
             response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
             response.setContentLengthLong(file.getSizeBytes());
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                     .filename(file.getOriginalName(), StandardCharsets.UTF_8).build().toString());
@@ -194,14 +195,19 @@ public class FileMetaController {
         }
     }
 
-    /**
-     * Archives a file so it cannot be matched or downloaded through the library.
-     *
-     * @param id file identifier
-     */
-    @DeleteMapping("/{id}")
+    /** Reserves the file for the given pending business reference event. */
+    @PostMapping("/{id}/reference-reservations/{eventId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void archive(@PathVariable String id) {
-        service.archive(id);
+    public void reserveReference(@PathVariable String id,
+                                 @PathVariable @Pattern(regexp = UPLOAD_ID_PATTERN) String eventId) {
+        service.reserveReference(id, eventId);
+    }
+
+    /** Releases the reservation for the given rolled-back reference event. */
+    @DeleteMapping("/{id}/reference-reservations/{eventId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelReference(@PathVariable String id,
+                                @PathVariable @Pattern(regexp = UPLOAD_ID_PATTERN) String eventId) {
+        service.cancelReferenceReservation(id, eventId);
     }
 }

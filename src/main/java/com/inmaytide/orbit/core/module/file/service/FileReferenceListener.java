@@ -34,6 +34,7 @@ public class FileReferenceListener {
         references.releasePrevious(event);
         if (event.fileId() != null) {
             references.bind(event);
+            references.cancelReservation(event.fileId(), event.eventId().toString());
         }
     }
 }

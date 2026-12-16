@@ -9,3 +9,5 @@ databaseChangeLog:
         file: db/changelog/changes/004-module-file-meta.xml
     - include:
         file: db/changelog/changes/005-central-file-reference.xml
+    - include:
+        file: db/changelog/changes/006-file-retention.xml

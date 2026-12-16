@@ -5,6 +5,8 @@ import com.inmaytide.orbit.framework.core.domain.AuditableEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.time.Instant;
+
 /** Metadata for an immutable file stored by its SHA-256 digest. */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -24,4 +26,8 @@ public class FileMeta extends AuditableEntity {
     private String bucket;
 
     private boolean archived;
+
+    private Instant lastAccessedAt;
+
+    private Instant contentPurgedAt;
 }

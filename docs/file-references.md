@@ -6,7 +6,27 @@ active file. Use a constant key such as `DEFAULT` for a single-file field and a
 stable item identifier for each file in a collection. The same file can appear
 in any number of slots.
 
-## Publish committed changes
+## Use the shared producer
+
+1. Add the Orbit `framework-file-reference` dependency at the application's
+   framework version. Enable it with `application.file-reference.enabled=true`.
+2. Include `db/changelog/orbit/file-reference-outbox.xml` in the application's
+   Liquibase changelog. IAM already has an equivalent outbox migration and uses
+   its existing table. Use the same MySQL data source and transaction manager
+   for business writes and registration, the same Redis database as Core for
+   file locks, and the same Kafka cluster for event delivery.
+3. Call `FileReferenceRegistration.set(tenantId, ownerType, ownerId, purpose,
+   referenceKey, fileId)` in the transaction that changes the business record.
+   Pass `null` to release the slot. Use a globally distinct `ownerType` for
+   each business entity type. Binding uses the current user's bearer token
+   to validate file access in Core.
+The shared producer reserves each new binding in Core before the business
+transaction commits. Core clears the reservation in the same transaction that
+consumes the Kafka event and records the active reference. A producer rollback
+attempts to cancel its reservation. An unresolved reservation continues to
+protect the file until its transaction outcome can be verified.
+
+## Event contract
 
 Publish JSON to `orbit.file-reference.changes`. Use the lowercase colon-delimited
 slot tuple as the Kafka message key. Keep all events for a slot on that key and
@@ -31,20 +51,36 @@ for every retry of that change. Identifier fields accept ASCII letters, digits,
 underscores, hyphens, and dots. The maximum length is 32 for `ownerType` and 64
 for the other slot fields. A file ID is 32 lowercase hexadecimal characters.
 
-Write an outbox event in the same local transaction as the business change and
-acknowledge it locally after Kafka acknowledges delivery. IAM's
-`FileReferenceRegistration` is the integration point for IAM callers.
+The shared producer writes the outbox event in the same local transaction as the
+business change and acknowledges it locally after Kafka acknowledges delivery.
 
-## Protect archival
+## File retention
 
-For a new binding, acquire the shared Redis lock `orbit:file-reference:<fileId>`,
-validate that the canonical file is active via Core, and hold the lock until the
-business transaction finishes. Register a `FileReferenceUsage` client in Core
-to check the producer's committed source while an event may still be pending.
-For producers in IAM, register a `FileReferenceUsageSource` to include their
-committed usage in the existing IAM endpoint. Core blocks archival if any source
-reports usage or cannot verify it.
+Use the authenticated `GET /api/files/{id}/content` endpoint for previews and
+downloads of files stored in the library. Core records the last successful
+stream open. Metadata requests and hash matches do not count as reads.
+Existing external URLs are outside this policy.
 
-Tenant administrators can query `GET /api/files/{id}/references`. Set
-`history=true` to include released slots. Kafka delivery is asynchronous, so a
-query can briefly show the previous state of a slot.
+The retention job runs through the shared Quartz scheduler. Its
+`JOB_PARAMETER` entry (`core-file-retention`) defaults to daily at 03:00
+and controls activation and the cron schedule. The job considers files with no
+active references or pending reservations and no read or metadata activity in
+30 days. The file's creation time supplies the initial retention window.
+Core keeps the metadata and reference history when deleting the stored bytes.
+
+Deletion is disabled by default. The job reports up to 200 candidate file IDs
+per run in preview mode. Before enabling deletion, deploy the reservation-aware
+framework to all producers, drain events from older producers, and verify that
+the records in Core cover existing business references.
+
+```yaml
+application:
+  file-library:
+    retention:
+      days: 30
+      delete-enabled: false
+```
+
+Tenant administrators can inspect references at `GET /api/files/{id}/references`.
+Set `history=true` to include released slots. Kafka delivery is asynchronous,
+so this query may briefly show the previous state of a slot.

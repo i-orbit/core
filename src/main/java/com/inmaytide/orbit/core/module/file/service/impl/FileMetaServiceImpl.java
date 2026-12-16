@@ -2,7 +2,6 @@ package com.inmaytide.orbit.core.module.file.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.PageDTO;
-import com.inmaytide.orbit.core.module.file.client.FileReferenceUsage;
 import com.inmaytide.orbit.core.module.file.domain.*;
 import com.inmaytide.orbit.core.module.file.repository.FileMetaRepository;
 import com.inmaytide.orbit.core.module.file.repository.FileReferenceRepository;
@@ -23,11 +22,9 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
@@ -36,8 +33,10 @@ import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -51,6 +50,7 @@ import java.io.OutputStream;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -79,7 +79,6 @@ public class FileMetaServiceImpl implements FileMetaService {
 
     private final FileMetaRepository repository;
     private final FileReferenceRepository references;
-    private final List<FileReferenceUsage> referenceUsageSources;
     private final S3Client storage;
     private final RedissonClient redisson;
     private final String bucket;
@@ -90,20 +89,17 @@ public class FileMetaServiceImpl implements FileMetaService {
      *
      * @param repository metadata repository
      * @param references Core reference repository
-     * @param referenceUsageSources live usage checks for producers with pending events
      * @param storage SeaweedFS S3 client
      * @param redisson distributed lock client
      * @param bucket bucket for new files
      * @param verificationExecutor executor for full-file verification
      */
     public FileMetaServiceImpl(FileMetaRepository repository, FileReferenceRepository references,
-                               List<FileReferenceUsage> referenceUsageSources,
                                S3Client storage, RedissonClient redisson,
                                @Value("${application.file-library.bucket}") String bucket,
                                @Qualifier("fileMetaVerificationExecutor") TaskExecutor verificationExecutor) {
         this.repository = repository;
         this.references = references;
-        this.referenceUsageSources = referenceUsageSources;
         this.storage = storage;
         this.redisson = redisson;
         this.bucket = bucket;
@@ -358,8 +354,8 @@ public class FileMetaServiceImpl implements FileMetaService {
                     return FileMetaVO.from(file);
                 }
                 storeIfMissing(file.getBucket(), sha256, size, store);
+                repository.restoreContent(file.getId());
                 file.setArchived(false);
-                update(file);
             } else {
                 String originalName = name.get();
                 storeIfMissing(bucket, sha256, size, store);
@@ -412,6 +408,21 @@ public class FileMetaServiceImpl implements FileMetaService {
 
     @Override
     public InputStream open(FileMeta file) {
+        return withLock(referenceLockKey(file.getId()), () -> {
+            FileMeta active = get(file.getId());
+            var stream = openStoredContent(active);
+            try {
+                repository.recordAccess(active.getId());
+                return stream;
+            } catch (RuntimeException e) {
+                stream.abort();
+                throw e;
+            }
+        });
+    }
+
+    /** Opens the object's stream for the supplied active metadata. */
+    private ResponseInputStream<GetObjectResponse> openStoredContent(FileMeta file) {
         try {
             return storage.getObject(GetObjectRequest.builder().bucket(file.getBucket()).key(file.getSha256()).build());
         } catch (Exception e) {
@@ -422,33 +433,43 @@ public class FileMetaServiceImpl implements FileMetaService {
     /** {@inheritDoc} */
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void archive(String id) {
-        String canonicalId = get(id).getId();
-        lockForArchive(canonicalId);
-        FileMeta file = repository.lockById(canonicalId);
+    public void reserveReference(String id, String eventId) {
+        FileMeta file = repository.lockById(id);
         if (file == null || file.isArchived()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "System file not found");
         }
-        if (references.hasActiveReferences(canonicalId)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "System file is still in use");
-        }
-        // A committed business reference may still be waiting for its Kafka event.
-        for (FileReferenceUsage source : referenceUsageSources) {
-            Boolean inUse;
-            try {
-                inUse = source.hasActiveReferences(callerAuthorization(), canonicalId);
-            } catch (RestClientException e) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not verify file references", e);
-            }
-            if (inUse == null) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not verify file references");
-            }
-            if (inUse) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "System file is still in use");
-            }
-        }
-        file.setArchived(true);
-        update(file);
+        references.reserve(file.getId(), eventId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void cancelReferenceReservation(String id, String eventId) {
+        references.cancelReservation(id, eventId);
+    }
+
+    /**
+     * Deletes eligible bytes under the same locks used by uploads, downloads and reference registration.
+     *
+     * @param candidate metadata selected by the retention scan
+     * @param cutoff latest eligible file activity
+     * @return whether bytes were removed by this attempt
+     */
+    public boolean purge(FileMeta candidate, Instant cutoff) {
+        return withLock(FILE_LOCK_PREFIX + candidate.getSha256(), () ->
+                withLock(referenceLockKey(candidate.getId()), () -> {
+                    if (repository.claimForCleanup(candidate.getId(), cutoff) == 0) {
+                        return false;
+                    }
+                    storage.deleteObject(DeleteObjectRequest.builder()
+                            .bucket(candidate.getBucket()).key(candidate.getSha256()).build());
+                    repository.markContentPurged(candidate.getId());
+                    return true;
+                }));
+    }
+
+    /** Returns the lock key shared by readers, reference producers, and cleanup. */
+    private static String referenceLockKey(String id) {
+        return "orbit:file-reference:" + id;
     }
 
     /** {@inheritDoc} */
@@ -463,53 +484,6 @@ public class FileMetaServiceImpl implements FileMetaService {
         var page = references.selectReferences(new PageDTO<>(pageNumber, pageSize), file.getId(), tenant, history);
         return PageResult.<FileReference>withPageRequest(pageNumber, pageSize)
                 .total(page.getTotal()).elements(page.getRecords()).build();
-    }
-
-    /**
-     * Serializes archive transactions with new business references.
-     *
-     * @param id canonical file identifier shared with reference producers
-     */
-    private void lockForArchive(String id) {
-        var lock = redisson.getLock("orbit:file-reference:" + id);
-        try {
-            if (!lock.tryLock(10, TimeUnit.SECONDS)) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File reference is being modified; retry");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File archive was interrupted", e);
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                lock.unlock();
-            }
-        });
-    }
-
-    /**
-     * Returns the caller's bearer authorization for live usage requests.
-     *
-     * @return the authorization header value
-     */
-    private static String callerAuthorization() {
-        return SecurityUtils.getToken().map(token -> "Bearer " + token)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "User token required"));
-    }
-
-    /**
-     * Persists an archive or restoration using optimistic locking.
-     *
-     * @param file modified file metadata
-     */
-    private void update(FileMeta file) {
-        // The framework fills audit fields only when their values are absent.
-        file.setUpdatedAt(null);
-        file.setUpdatedBy(null);
-        if (repository.updateById(file) != 1) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "System file was modified; retry");
-        }
     }
 
     /**
