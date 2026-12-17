@@ -18,8 +18,8 @@ public interface DictionaryItemConverter {
     DictionaryItemVO toVO(DictionaryItem inst, String categoryCode);
 
     @Mapping(target = "target", source = "inst")
-    @Mapping(target = "hasAuthority", source = "hasAuthority")
-    TreeNode<DictionaryItemVO> toTreeNode(DictionaryItemVO inst, boolean hasAuthority);
+    @Mapping(target = "authorized", source = "authorized")
+    TreeNode<DictionaryItemVO> toTreeNode(DictionaryItemVO inst, boolean authorized);
 
     DictionaryItem toEntity(CreateOrUpdateDictionaryItemRequest request);
 
