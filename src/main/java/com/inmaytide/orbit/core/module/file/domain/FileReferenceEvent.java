@@ -1,6 +1,7 @@
 package com.inmaytide.orbit.core.module.file.domain;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.inmaytide.orbit.framework.core.utils.FileIds;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -31,7 +32,7 @@ public record FileReferenceEvent(UUID eventId, String tenantId, String ownerType
         validateIdentifier(ownerId, 64, "ownerId");
         validateIdentifier(purpose, 64, "purpose");
         validateIdentifier(referenceKey, 64, "referenceKey");
-        if (fileId != null && !fileId.matches("[0-9a-f]{32}")) {
+        if (fileId != null && !FileIds.hasLibraryFormat(fileId)) {
             throw new IllegalArgumentException("Invalid fileId");
         }
     }
