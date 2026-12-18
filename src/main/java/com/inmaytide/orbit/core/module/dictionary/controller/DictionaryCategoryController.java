@@ -5,7 +5,6 @@ import com.inmaytide.orbit.core.module.dictionary.domain.DictionaryCategoryVO;
 import com.inmaytide.orbit.core.module.dictionary.service.DictionaryCategoryService;
 import com.inmaytide.orbit.core.module.dictionary.service.DictionaryItemService;
 import com.inmaytide.orbit.framework.core.domain.dto.AffectedResult;
-import com.inmaytide.orbit.framework.core.domain.group.Update;
 import com.inmaytide.orbit.framework.log.OperationType;
 import com.inmaytide.orbit.framework.log.annotation.OperationLog;
 import io.swagger.v3.oas.annotations.Operation;
@@ -57,7 +56,7 @@ public class DictionaryCategoryController {
     @Operation(summary = "修改数据字典分类")
     @OperationLog(operationType = OperationType.UPDATE, resourceType = DictionaryItemService.RESOURCE_TYPE)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public DictionaryCategoryVO update(@RequestBody @Validated(Update.class) CreateOrUpdateDictionaryCategoryRequest request) {
+    public DictionaryCategoryVO update(@RequestBody @Validated CreateOrUpdateDictionaryCategoryRequest request) {
         return service.update(request);
     }
 
