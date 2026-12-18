@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * @author inmaytide
@@ -129,6 +130,18 @@ public class DictionaryItemServiceImpl implements DictionaryItemService {
         }
         repository.deleteById(id);
         return AffectedResult.of(1);
+    }
+
+    @Override
+    public Map<String, String> findNamesByIds(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        LambdaQueryWrapper<DictionaryItem> wrapper = new LambdaQueryWrapper<>();
+        wrapper.select(DictionaryItem::getId, DictionaryItem::getName);
+        return repository.selectList(wrapper)
+                .stream()
+                .collect(Collectors.toMap(DictionaryItem::getId, DictionaryItem::getName));
     }
 
     private DictionaryItem require(String id) {

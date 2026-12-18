@@ -7,6 +7,7 @@ import com.inmaytide.orbit.framework.core.domain.dto.AffectedResult;
 import com.inmaytide.orbit.framework.core.domain.dto.TreeNode;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author inmaytide
@@ -24,4 +25,5 @@ public interface DictionaryItemService {
 
     AffectedResult delete(String id);
 
+    Map<String, String> findNamesByIds(List<String> ids);
 }

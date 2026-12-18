@@ -4,7 +4,8 @@ import com.inmaytide.orbit.core.module.dictionary.domain.CreateOrUpdateDictionar
 import com.inmaytide.orbit.core.module.dictionary.domain.DictionaryItemVO;
 import com.inmaytide.orbit.core.module.dictionary.service.DictionaryItemService;
 import com.inmaytide.orbit.framework.core.domain.dto.AffectedResult;
-import com.inmaytide.orbit.framework.core.domain.group.Update;
+import com.inmaytide.orbit.framework.core.domain.ValidationGroups.Update;
+import com.inmaytide.orbit.framework.core.utils.MoreStrings;
 import com.inmaytide.orbit.framework.log.OperationType;
 import com.inmaytide.orbit.framework.log.annotation.OperationLog;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 /**
  * @author inmaytide
@@ -50,6 +53,13 @@ public class DictionaryItemController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public AffectedResult delete(@PathVariable String id) {
         return service.delete(id);
+    }
+
+    @GetMapping("names")
+    @Operation(summary = "查询指定数据字典项显示名称")
+    @OperationLog(operationType = OperationType.QUERY, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    public Map<String, String> findNamesByIds(@RequestParam("ids") String ids) {
+        return service.findNamesByIds(MoreStrings.splitByCommas(ids));
     }
 
 }
