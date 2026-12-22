@@ -9,6 +9,7 @@ import com.inmaytide.orbit.core.module.file.service.impl.FileMetaServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.redisson.api.RLock;
+import org.redisson.api.RReadWriteLock;
 import org.redisson.api.RMap;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
@@ -77,7 +78,7 @@ class SystemFileServiceTest {
         file.setBucket("files");
         file.setSha256(HASH);
         when(repository.selectById("file")).thenReturn(file);
-        mockLock("orbit:file-reference:file");
+        var read = mockContentLock().readLock();
         when(storage.getObject(any(GetObjectRequest.class))).thenReturn(
                 new ResponseInputStream<>(GetObjectResponse.builder().build(),
                         new ByteArrayInputStream(new byte[]{1})));
@@ -85,7 +86,13 @@ class SystemFileServiceTest {
         try (var stream = service.open(file)) {
             assertEquals(1, stream.read());
         }
-        verify(repository).recordAccess("file");
+        verify(redisson, never()).getLock(anyString());
+        var order = org.mockito.Mockito.inOrder(read, repository, storage);
+        order.verify(read).tryLock(30, TimeUnit.SECONDS);
+        order.verify(repository).selectById("file");
+        order.verify(storage).getObject(any(GetObjectRequest.class));
+        order.verify(repository).recordAccess("file");
+        order.verify(read).unlock();
     }
 
     /** Verifies that a failed eligibility recheck skips object deletion. */
@@ -96,10 +103,12 @@ class SystemFileServiceTest {
         file.setSha256(HASH);
         mockLock("orbit:core:system-file:" + HASH);
         mockLock("orbit:file-reference:file");
+        var write = mockContentLock().writeLock();
         var cutoff = Instant.parse("2026-11-15T00:00:00Z");
         when(repository.claimForCleanup("file", cutoff)).thenReturn(0);
 
         assertEquals(false, service.purge(file, cutoff));
+        verify(write).unlock();
         verifyNoInteractions(storage);
         verify(repository, never()).markContentPurged("file");
     }
@@ -113,14 +122,28 @@ class SystemFileServiceTest {
         file.setSha256(HASH);
         mockLock("orbit:core:system-file:" + HASH);
         mockLock("orbit:file-reference:file");
+        var write = mockContentLock().writeLock();
         var cutoff = Instant.parse("2026-11-15T00:00:00Z");
         when(repository.claimForCleanup("file", cutoff)).thenReturn(1);
 
         assertEquals(true, service.purge(file, cutoff));
-        var order = org.mockito.Mockito.inOrder(repository, storage);
+        var order = org.mockito.Mockito.inOrder(write, repository, storage);
+        order.verify(write).tryLock(30, TimeUnit.SECONDS);
         order.verify(repository).claimForCleanup("file", cutoff);
         order.verify(storage).deleteObject(DeleteObjectRequest.builder().bucket("files").key(HASH).build());
         order.verify(repository).markContentPurged("file");
+        order.verify(write).unlock();
+    }
+
+    /** Returns a file lock with separately observable read and write handles. */
+    private RReadWriteLock mockContentLock() throws InterruptedException {
+        var lock = mock(RReadWriteLock.class);
+        when(redisson.getReadWriteLock("orbit:core:file-content:file")).thenReturn(lock);
+        when(lock.readLock()).thenReturn(mock(RLock.class));
+        when(lock.writeLock()).thenReturn(mock(RLock.class));
+        when(lock.readLock().tryLock(30, TimeUnit.SECONDS)).thenReturn(true);
+        when(lock.writeLock().tryLock(30, TimeUnit.SECONDS)).thenReturn(true);
+        return lock;
     }
 
     /** Supplies an acquired file lock for the given key. */

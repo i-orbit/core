@@ -10,6 +10,7 @@ import com.inmaytide.orbit.framework.core.domain.dto.PageResult;
 import com.inmaytide.orbit.framework.security.SecurityUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
+import org.redisson.api.RReadWriteLock;
 import org.redisson.api.RMap;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
@@ -381,14 +382,18 @@ public class FileMetaServiceImpl implements FileMetaService {
      * @return operation result
      */
     private <T> T withLock(String key, Supplier<T> operation) {
-        RLock lock = redisson.getLock(key);
+        return withLock(redisson.getLock(key), operation);
+    }
+
+    /** Runs the supplied operation under the given lock and returns its result. */
+    private <T> T withLock(RLock lock, Supplier<T> operation) {
         try {
             if (!lock.tryLock(30, TimeUnit.SECONDS)) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File upload is in progress; retry");
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File is busy; retry");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File upload was interrupted", e);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File lock acquisition was interrupted", e);
         }
         try {
             return operation.get();
@@ -408,7 +413,7 @@ public class FileMetaServiceImpl implements FileMetaService {
 
     @Override
     public InputStream open(FileMeta file) {
-        return withLock(referenceLockKey(file.getId()), () -> {
+        return withLock(contentLock(file.getId()).readLock(), () -> {
             FileMeta active = get(file.getId());
             var stream = openStoredContent(active);
             try {
@@ -456,18 +461,24 @@ public class FileMetaServiceImpl implements FileMetaService {
      */
     public boolean purge(FileMeta candidate, Instant cutoff) {
         return withLock(FILE_LOCK_PREFIX + candidate.getSha256(), () ->
-                withLock(referenceLockKey(candidate.getId()), () -> {
-                    if (repository.claimForCleanup(candidate.getId(), cutoff) == 0) {
-                        return false;
-                    }
-                    storage.deleteObject(DeleteObjectRequest.builder()
-                            .bucket(candidate.getBucket()).key(candidate.getSha256()).build());
-                    repository.markContentPurged(candidate.getId());
-                    return true;
-                }));
+                withLock(referenceLockKey(candidate.getId()), () ->
+                        withLock(contentLock(candidate.getId()).writeLock(), () -> {
+                            if (repository.claimForCleanup(candidate.getId(), cutoff) == 0) {
+                                return false;
+                            }
+                            storage.deleteObject(DeleteObjectRequest.builder()
+                                    .bucket(candidate.getBucket()).key(candidate.getSha256()).build());
+                            repository.markContentPurged(candidate.getId());
+                            return true;
+                        })));
     }
 
-    /** Returns the lock key shared by readers, reference producers, and cleanup. */
+    /** Returns the content lock for a file ID, separate from the reference producers' mutex. */
+    private RReadWriteLock contentLock(String id) {
+        return redisson.getReadWriteLock("orbit:core:file-content:" + id);
+    }
+
+    /** Returns the lock key shared by reference producers and cleanup. */
     private static String referenceLockKey(String id) {
         return "orbit:file-reference:" + id;
     }
