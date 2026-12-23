@@ -8,6 +8,7 @@ import com.inmaytide.orbit.framework.log.OperationType;
 import com.inmaytide.orbit.framework.log.annotation.OperationLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,6 +35,19 @@ public class SystemPropertyController {
 
     public SystemPropertyController(SystemPropertyService service) {
         this.service = service;
+    }
+
+    /**
+     * @param tenantId tenant whose configuration takes precedence
+     * @param propertyKey system property key
+     * @return the effective property value or HTTP 204 if unconfigured
+     */
+    @GetMapping(value = "/value", produces = "text/plain;charset=UTF-8")
+    @PreAuthorize("hasRole('ROBOT')")
+    public ResponseEntity<String> getValue(@RequestParam String tenantId, @RequestParam String propertyKey) {
+        return service.getValue(tenantId, propertyKey)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping

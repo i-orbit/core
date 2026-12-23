@@ -20,7 +20,7 @@ public class FileRetentionJob extends AbstractJob {
     /** Returns the stable identifier of the scheduler parameter row. */
     @Override
     public String getId() {
-        return "core-file-retention";
+        return "01a0adbf831a7c92a5e8d416b7f039ce";
     }
 
     /** Returns the logger used by the shared execution lifecycle. */

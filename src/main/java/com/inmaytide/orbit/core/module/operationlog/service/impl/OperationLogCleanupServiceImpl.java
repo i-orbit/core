@@ -2,11 +2,11 @@ package com.inmaytide.orbit.core.module.operationlog.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.inmaytide.orbit.core.constants.SystemPropertyKeys;
 import com.inmaytide.orbit.core.module.operationlog.domain.OperationLog;
 import com.inmaytide.orbit.core.module.operationlog.repository.OperationLogRepository;
 import com.inmaytide.orbit.core.module.operationlog.service.OperationLogCleanupService;
 import com.inmaytide.orbit.core.module.system.property.service.SystemPropertyService;
+import com.inmaytide.orbit.framework.core.constants.SystemPropertyKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
