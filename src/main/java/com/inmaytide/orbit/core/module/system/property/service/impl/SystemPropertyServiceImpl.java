@@ -8,6 +8,7 @@ import com.inmaytide.orbit.core.module.system.property.domain.SystemPropertyRequ
 import com.inmaytide.orbit.core.module.system.property.domain.SystemPropertyVO;
 import com.inmaytide.orbit.core.module.system.property.repository.SystemPropertyRepository;
 import com.inmaytide.orbit.core.module.system.property.service.SystemPropertyService;
+import com.inmaytide.orbit.framework.core.constants.SystemPropertyKeys;
 import com.inmaytide.orbit.framework.core.domain.dto.AffectedResult;
 import com.inmaytide.orbit.framework.core.exception.ProblemDetailsException;
 import com.inmaytide.orbit.framework.security.SecurityUtils;
