@@ -6,12 +6,14 @@ import com.inmaytide.orbit.core.module.file.domain.StartFileUploadRequest;
 import com.inmaytide.orbit.core.module.file.domain.FileMetaVO;
 import com.inmaytide.orbit.core.module.file.service.FileMetaService;
 import com.inmaytide.orbit.framework.core.domain.dto.PageResult;
+import com.inmaytide.orbit.framework.core.utils.MoreStrings;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ContentDisposition;
@@ -34,6 +36,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /** Provides the common entry point for system file uploads and downloads. */
 @RestController
@@ -57,7 +62,7 @@ public class FileMetaController {
      * @param pageSize maximum records per page
      * @return requested page
      */
-    @GetMapping
+    @GetMapping(params = "!ids")
     public PageResult<FileMetaVO> list(@RequestParam(defaultValue = "1") @Min(1) int pageNumber,
                                        @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize) {
         return service.list(pageNumber, pageSize);
@@ -155,6 +160,12 @@ public class FileMetaController {
     @GetMapping("/{id}")
     public FileMetaVO get(@PathVariable String id) {
         return FileMetaVO.from(service.get(id));
+    }
+
+    /** Returns public metadata for the requested active file IDs. */
+    @GetMapping(params = "ids")
+    public List<FileMetaVO> listByIds(@RequestParam("ids") @Size(max = 200) String ids) {
+        return service.listByIds(new HashSet<>(MoreStrings.splitByCommas(ids)));
     }
 
     /**

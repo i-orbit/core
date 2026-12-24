@@ -412,6 +412,17 @@ public class FileMetaServiceImpl implements FileMetaService {
     }
 
     @Override
+    public List<FileMetaVO> listByIds(Set<String> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return repository.selectList(Wrappers.<FileMeta>lambdaQuery()
+                        .in(FileMeta::getId, ids)
+                        .eq(FileMeta::isArchived, false))
+                .stream().map(FileMetaVO::from).toList();
+    }
+
+    @Override
     public InputStream open(FileMeta file) {
         return withLock(contentLock(file.getId()).readLock(), () -> {
             FileMeta active = get(file.getId());

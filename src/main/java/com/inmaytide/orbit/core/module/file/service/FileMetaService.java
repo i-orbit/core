@@ -9,6 +9,8 @@ import com.inmaytide.orbit.framework.core.domain.dto.PageResult;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.util.List;
+import java.util.Set;
 
 /** Defines the shared file library operations. */
 public interface FileMetaService {
@@ -46,6 +48,9 @@ public interface FileMetaService {
      * @return stored metadata
      */
     FileMeta get(String id);
+
+    /** Returns metadata for the given IDs, excluding missing and archived files. */
+    List<FileMetaVO> listByIds(Set<String> ids);
 
     /**
      * Opens a stream for the stored content.
