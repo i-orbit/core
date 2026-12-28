@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
  */
 @Getter
 @RequiredArgsConstructor
-public enum ErrorCode implements com.inmaytide.orbit.framework.core.exception.ErrorCode {
+public enum ErrorCode implements com.inmaytide.orbit.framework.core.exception.ErrorCodeDescriptor {
 
     DICTIONARY_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "dictionary_category_not_found", "未找到指定的数据字典分类"),
     DICTIONARY_CATEGORY_CODE_DUPLICATED(HttpStatus.BAD_REQUEST, "dictionary_category_code_duplicated", "数据字典分类编码已存在"),

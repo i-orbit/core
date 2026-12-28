@@ -11,3 +11,9 @@ databaseChangeLog:
         file: db/changelog/changes/005-central-file-reference.xml
     - include:
         file: db/changelog/changes/006-file-retention.xml
+    - include:
+        file: db/changelog/changes/007-tasks.sql
+    - include:
+        file: db/changelog/changes/008-task-group-mode.sql
+    - include:
+        file: db/changelog/changes/009-task-claims.sql
