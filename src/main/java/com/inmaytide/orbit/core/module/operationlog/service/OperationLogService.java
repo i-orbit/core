@@ -14,8 +14,6 @@ import java.util.List;
  */
 public interface OperationLogService {
 
-    String RESOURCE_TYPE = "OperationLog";
-
     void create(OperationLog inst);
 
     void batchCreate(List<OperationLog> instances);

@@ -74,7 +74,7 @@ public class TaskService {
     /** Returns one page of scoped assignments filtered by status, priority, text and creation interval. */
     @Transactional(readOnly = true)
     public PageResult<Card> list(Viewer viewer, int page, int size, Status status, TaskEvent.Priority priority,
-                                 String keyword, Instant start, Instant before) {
+                                 String keyword, Instant start, Instant before, String businessType) {
         if (page < 1 || size < 1 || size > 100 || keyword != null && keyword.length() > 128
                 || start != null && before != null && !start.isBefore(before)) {
             throw new IllegalArgumentException("Invalid task filters");
@@ -82,6 +82,10 @@ public class TaskService {
         List<Object> params = new ArrayList<>();
         String from = scope(viewer, params) + " AND " + STATUS + "=?";
         params.add(status.name());
+        if (businessType != null && !businessType.isBlank()) {
+            from += " AND t.business_type=?";
+            params.add(businessType);
+        }
         if (priority != null) {
             from += " AND t.priority=?";
             params.add(priority.name());

@@ -64,9 +64,10 @@ class TaskTests {
         create();
         assertEquals(1, service.count(alice));
         assertEquals(1, service.count(bob));
-        var page = service.list(alice, 1, 12, TaskService.Status.PENDING, TaskEvent.Priority.NORMAL, "view", null, null);
+        var page = service.list(alice, 1, 12, TaskService.Status.PENDING, TaskEvent.Priority.NORMAL, "view", null, null, "review");
         assertEquals(1, page.getTotal());
         assertEquals("ALL", page.getElements().getFirst().groupMode());
+        assertEquals(0, service.list(alice, 1, 12, TaskService.Status.PENDING, null, null, null, null, "TENANT").getTotal());
         assertEquals("Review", page.getElements().getFirst().title());
         var outsider = new TaskService.Viewer("tenant", "bob", List.of());
         var otherTenant = new TaskService.Viewer("other", "alice", List.of("one"));
@@ -80,8 +81,8 @@ class TaskTests {
         assertEquals(1, service.count(bob));
         send("CANCEL", 2, "");
         assertEquals(0, service.count(bob));
-        assertEquals(1, service.list(alice, 1, 12, TaskService.Status.COMPLETED, null, null, null, null).getTotal());
-        assertEquals(1, service.list(bob, 1, 12, TaskService.Status.CANCELLED, null, null, null, null).getTotal());
+        assertEquals(1, service.list(alice, 1, 12, TaskService.Status.COMPLETED, null, null, null, null, null).getTotal());
+        assertEquals(1, service.list(bob, 1, 12, TaskService.Status.CANCELLED, null, null, null, null, null).getTotal());
     }
 
     /** Verifies ordered updates, group-only reassignment and business-controlled completion. */
@@ -128,9 +129,9 @@ class TaskTests {
         assertEquals(0, service.transition(bob, "t", false).getAffected());
         assertEquals(0, service.transition(bob, "t", true).getAffected());
         assertEquals(0, service.release(bob, "t").getAffected());
-        assertTrue(service.list(bob, 1, 12, TaskService.Status.IN_PROGRESS, null, null, null, null)
+        assertTrue(service.list(bob, 1, 12, TaskService.Status.IN_PROGRESS, null, null, null, null, null)
                 .getElements().getFirst().claimedByOther());
-        assertTrue(service.list(peer, 1, 12, TaskService.Status.IN_PROGRESS, null, null, null, null)
+        assertTrue(service.list(peer, 1, 12, TaskService.Status.IN_PROGRESS, null, null, null, null, null)
                 .getElements().getFirst().claimedByMe());
         assertTrue(service.ownsClaim(peer, "t"));
         assertFalse(service.ownsClaim(bob, "t"));
@@ -142,7 +143,7 @@ class TaskTests {
         assertEquals(1, service.transition(bob, "t", true).getAffected());
         assertFalse(service.ownsClaim(bob, "t"));
         assertEquals(0, service.transition(peer, "t", true).getAffected());
-        var history = service.list(peer, 1, 12, TaskService.Status.COMPLETED, null, null, null, null);
+        var history = service.list(peer, 1, 12, TaskService.Status.COMPLETED, null, null, null, null, null);
         assertEquals("ANY", history.getElements().getFirst().groupMode());
         assertEquals(1, service.count(alice));
         assertEquals(1, service.count(direct));

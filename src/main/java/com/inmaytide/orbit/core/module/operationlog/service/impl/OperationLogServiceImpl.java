@@ -26,6 +26,20 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class OperationLogServiceImpl implements OperationLogService {
 
+    // Retain the original audit rows and match both spellings during rolling upgrades.
+    private static final Map<String, String> LEGACY_TYPES = Map.ofEntries(
+            Map.entry("area", "AREA"), Map.entry("position", "POSITION"), Map.entry("User", "USER"),
+            Map.entry("UserGroup", "USER_GROUP"), Map.entry("Tenant", "TENANT"), Map.entry("TenantOrder", "TENANT_ORDER"),
+            Map.entry("Menu", "MENU"), Map.entry("StandardMenu", "STANDARD_MENU"), Map.entry("Module", "MODULE"),
+            Map.entry("Role", "ROLE"), Map.entry("Organization", "ORGANIZATION"), Map.entry("Dictionary", "DICTIONARY"),
+            Map.entry("OperationLog", "OPERATION_LOG"), Map.entry("SystemProperty", "SYSTEM_PROPERTY"),
+            Map.entry("Message", "MESSAGE"));
+
+    /** Returns the current code for a historical audit type, preserving unknown and missing codes. */
+    static String canonicalType(String type) {
+        return type == null ? null : LEGACY_TYPES.getOrDefault(type, type);
+    }
+
     private final OperationLogRepository repository;
 
     private final OperationLogConverter converter;
@@ -52,6 +66,17 @@ public class OperationLogServiceImpl implements OperationLogService {
     public PageResult<OperationLogVO> list(OperationLogQuery query) {
         LambdaQueryWrapper<OperationLog> wrapper = new LambdaQueryWrapper<>();
         SecurityUtils.getCurrentAuthenticatedUser().ifPresent(user -> wrapper.eq(OperationLog::getTenantId, user.getTenantId()));
+        wrapper.eq(query.getSource() != null, OperationLog::getSource, query.getSource());
+        String type = canonicalType(query.getBusinessType());
+        if (type != null && !type.isBlank()) {
+            var codes = new java.util.ArrayList<String>();
+            codes.add(type);
+            LEGACY_TYPES.forEach((legacy, code) -> {
+                if (code.equals(type)) codes.add(legacy);
+            });
+            wrapper.in(OperationLog::getBusinessType, codes);
+        }
+        wrapper.eq(query.getBusinessId() != null, OperationLog::getBusinessId, query.getBusinessId());
         wrapper.orderByDesc(OperationLog::getOperatedAt);
         PageDTO<OperationLog> page = repository.selectPage(new PageDTO<>(query.getPageNumber(), query.getPageSize()), wrapper);
 
@@ -60,7 +85,11 @@ public class OperationLogServiceImpl implements OperationLogService {
         res.setPageNumber(query.getPageNumber());
         res.setPageSize(query.getPageSize());
         res.setTotal(page.getTotal());
-        res.setElements(page.getRecords().stream().map(e -> converter.toVO(e, usernames.get(e.getOperatedBy()))).toList());
+        res.setElements(page.getRecords().stream().map(e -> {
+            var row = converter.toVO(e, usernames.get(e.getOperatedBy()));
+            row.setBusinessType(canonicalType(row.getBusinessType()));
+            return row;
+        }).toList());
         return res;
     }
 }

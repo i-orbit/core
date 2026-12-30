@@ -35,13 +35,13 @@ public class OperationLogVO {
     private String operation;
 
     @Schema(description = "微服务模块名称")
-    private String module;
+    private String source;
 
     @Schema(description = "操作对象类型")
-    private String resourceType;
+    private String businessType;
 
     @Schema(description = "操作对象ID")
-    private String resourceId;
+    private String businessId;
 
     @Schema(description = "请求来源IP")
     private String sourceIp;

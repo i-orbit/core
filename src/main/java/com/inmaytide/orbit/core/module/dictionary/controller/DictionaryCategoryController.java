@@ -1,9 +1,9 @@
 package com.inmaytide.orbit.core.module.dictionary.controller;
 
+import com.inmaytide.orbit.core.CoreBusinessType;
 import com.inmaytide.orbit.core.module.dictionary.domain.CreateOrUpdateDictionaryCategoryRequest;
 import com.inmaytide.orbit.core.module.dictionary.domain.DictionaryCategoryVO;
 import com.inmaytide.orbit.core.module.dictionary.service.DictionaryCategoryService;
-import com.inmaytide.orbit.core.module.dictionary.service.DictionaryItemService;
 import com.inmaytide.orbit.framework.core.domain.dto.AffectedResult;
 import com.inmaytide.orbit.framework.log.OperationType;
 import com.inmaytide.orbit.framework.log.annotation.OperationLog;
@@ -32,21 +32,21 @@ public class DictionaryCategoryController {
 
     @GetMapping
     @Operation(summary = "查询所有可用的数据字典分类", description = "超级管理员可返回禁用的数据字典分类")
-    @OperationLog(operationType = OperationType.QUERY, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.QUERY, businessType = CoreBusinessType.Codes.DICTIONARY)
     public List<DictionaryCategoryVO> list() {
         return service.list();
     }
 
     @GetMapping("{code}")
     @Operation(summary = "查询指定数据字典分类(编码)详细信息")
-    @OperationLog(operationType = OperationType.QUERY, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.QUERY, businessType = CoreBusinessType.Codes.DICTIONARY)
     public DictionaryCategoryVO getByCode(@PathVariable String code) {
         return service.getByCode(code);
     }
 
     @PostMapping
     @Operation(summary = "创建数据字典分类")
-    @OperationLog(operationType = OperationType.CREATE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.CREATE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public DictionaryCategoryVO create(@RequestBody @Validated CreateOrUpdateDictionaryCategoryRequest request) {
         return service.create(request);
@@ -54,7 +54,7 @@ public class DictionaryCategoryController {
 
     @PutMapping
     @Operation(summary = "修改数据字典分类")
-    @OperationLog(operationType = OperationType.UPDATE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.UPDATE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public DictionaryCategoryVO update(@RequestBody @Validated CreateOrUpdateDictionaryCategoryRequest request) {
         return service.update(request);
@@ -62,7 +62,7 @@ public class DictionaryCategoryController {
 
     @DeleteMapping("{id}")
     @Operation(summary = "删除数据字典分类")
-    @OperationLog(operationType = OperationType.DELETE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.DELETE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public AffectedResult delete(@PathVariable String id) {
         return service.delete(id);

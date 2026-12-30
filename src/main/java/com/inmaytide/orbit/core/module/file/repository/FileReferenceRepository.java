@@ -31,7 +31,7 @@ public interface FileReferenceRepository {
      */
     @Update("""
             UPDATE file_reference SET released_at = GREATEST(bound_at, #{occurredAt})
-            WHERE tenant_id = #{tenantId} AND owner_type = #{ownerType} AND owner_id = #{ownerId}
+            WHERE tenant_id = #{tenantId} AND owner_type = #{businessType} AND owner_id = #{businessId}
               AND purpose = #{purpose} AND reference_key = #{referenceKey} AND released_at IS NULL
               AND NOT (file_id <=> #{fileId,jdbcType=VARCHAR})
             """)
@@ -43,11 +43,11 @@ public interface FileReferenceRepository {
      * @param event desired state of a reference slot
      */
     @Insert("""
-            INSERT INTO file_reference (file_id, tenant_id, owner_type, owner_id, purpose, bound_at, reference_key)
-            SELECT f.id, #{tenantId}, #{ownerType}, #{ownerId}, #{purpose}, #{occurredAt}, #{referenceKey}
+            INSERT INTO file_reference (file_id, tenant_id, owner_type, owner_id, purpose, bound_at, reference_key, source)
+            SELECT f.id, #{tenantId}, #{businessType}, #{businessId}, #{purpose}, #{occurredAt}, #{referenceKey}, #{source}
             FROM file_meta f
-            LEFT JOIN file_reference r ON r.tenant_id = #{tenantId} AND r.owner_type = #{ownerType}
-              AND r.owner_id = #{ownerId} AND r.purpose = #{purpose} AND r.reference_key = #{referenceKey}
+            LEFT JOIN file_reference r ON r.tenant_id = #{tenantId} AND r.owner_type = #{businessType}
+              AND r.owner_id = #{businessId} AND r.purpose = #{purpose} AND r.reference_key = #{referenceKey}
               AND r.released_at IS NULL
             WHERE f.id = #{fileId} AND f.archived = 0 AND r.id IS NULL
             """)
@@ -71,7 +71,8 @@ public interface FileReferenceRepository {
      * @return the requested page
      */
     @Select("""
-            SELECT id, file_id, tenant_id, owner_type, owner_id, purpose, bound_at, released_at, reference_key
+            SELECT id, file_id, tenant_id, owner_type AS business_type, owner_id AS business_id,
+                   purpose, bound_at, released_at, reference_key, source
             FROM file_reference
             WHERE file_id = #{id} AND tenant_id = #{tenant}
               AND (#{history} OR released_at IS NULL)

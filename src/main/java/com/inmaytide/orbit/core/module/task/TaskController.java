@@ -26,9 +26,10 @@ public class TaskController {
                                             @RequestParam(defaultValue = "PENDING") TaskService.Status status,
                                             @RequestParam(required = false) TaskEvent.Priority priority,
                                             @RequestParam(required = false) String keyword,
+                                            @RequestParam(required = false) String businessType,
                                             @RequestParam(required = false) Instant start,
                                             @RequestParam(required = false) Instant before) {
-        return tasks.list(viewer(), pageNumber, pageSize, status, priority, keyword, start, before);
+        return tasks.list(viewer(), pageNumber, pageSize, status, priority, keyword, start, before, businessType);
     }
 
     /** Returns the pending count across all dates for the current user. */

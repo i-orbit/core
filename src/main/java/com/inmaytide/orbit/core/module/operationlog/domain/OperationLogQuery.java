@@ -13,4 +13,7 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 @Schema(name = "操作日志查询参数")
 public class OperationLogQuery extends PageQuery {
+    private String businessType;
+    private String businessId;
+    private String source;
 }

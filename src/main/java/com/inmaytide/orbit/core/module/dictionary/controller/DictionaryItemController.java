@@ -1,5 +1,6 @@
 package com.inmaytide.orbit.core.module.dictionary.controller;
 
+import com.inmaytide.orbit.core.CoreBusinessType;
 import com.inmaytide.orbit.core.module.dictionary.domain.CreateOrUpdateDictionaryItemRequest;
 import com.inmaytide.orbit.core.module.dictionary.domain.DictionaryItemVO;
 import com.inmaytide.orbit.core.module.dictionary.service.DictionaryItemService;
@@ -33,7 +34,7 @@ public class DictionaryItemController {
 
     @PostMapping
     @Operation(summary = "创建数据字典项")
-    @OperationLog(operationType = OperationType.CREATE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.CREATE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public DictionaryItemVO create(@RequestBody @Validated CreateOrUpdateDictionaryItemRequest request) {
         return service.create(request);
@@ -41,7 +42,7 @@ public class DictionaryItemController {
 
     @PutMapping
     @Operation(summary = "修改数据字典项")
-    @OperationLog(operationType = OperationType.UPDATE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.UPDATE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public DictionaryItemVO update(@RequestBody @Validated(Update.class) CreateOrUpdateDictionaryItemRequest request) {
         return service.update(request);
@@ -49,7 +50,7 @@ public class DictionaryItemController {
 
     @DeleteMapping("{id}")
     @Operation(summary = "删除数据字典项")
-    @OperationLog(operationType = OperationType.DELETE, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.DELETE, businessType = CoreBusinessType.Codes.DICTIONARY)
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public AffectedResult delete(@PathVariable String id) {
         return service.delete(id);
@@ -57,7 +58,7 @@ public class DictionaryItemController {
 
     @GetMapping("names")
     @Operation(summary = "查询指定数据字典项显示名称")
-    @OperationLog(operationType = OperationType.QUERY, resourceType = DictionaryItemService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.QUERY, businessType = CoreBusinessType.Codes.DICTIONARY)
     public Map<String, String> findNamesByIds(@RequestParam("ids") String ids) {
         return service.findNamesByIds(MoreStrings.splitByCommas(ids));
     }

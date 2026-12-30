@@ -16,8 +16,6 @@ public interface SystemPropertyService {
 
     String GLOBAL_TENANT_ID = "0";
 
-    String RESOURCE_TYPE = "SystemProperty";
-
     /**
      * 查询指定租户的属性值, 租户未配置时回退到全局默认值
      */

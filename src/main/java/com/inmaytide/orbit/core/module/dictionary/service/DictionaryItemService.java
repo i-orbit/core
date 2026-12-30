@@ -15,8 +15,6 @@ import java.util.Map;
  */
 public interface DictionaryItemService {
 
-    String RESOURCE_TYPE = "Dictionary";
-
     List<TreeNode<DictionaryItemVO>> getTree(DictionaryCategory category);
 
     DictionaryItemVO create(CreateOrUpdateDictionaryItemRequest request);

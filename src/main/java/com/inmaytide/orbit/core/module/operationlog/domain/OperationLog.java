@@ -1,5 +1,7 @@
 package com.inmaytide.orbit.core.module.operationlog.domain;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.inmaytide.orbit.framework.core.domain.Entity;
 import lombok.Data;
@@ -43,17 +45,23 @@ public class OperationLog extends Entity {
     /**
      * 微服务模块名称
      */
-    private String module;
+    @TableField("module")
+    @JsonAlias("module")
+    private String source;
 
     /**
      * 操作对象类型
      */
-    private String resourceType;
+    @TableField("resource_type")
+    @JsonAlias("resourceType")
+    private String businessType;
 
     /**
      * 操作对象ID
      */
-    private String resourceId;
+    @TableField("resource_id")
+    @JsonAlias("resourceId")
+    private String businessId;
 
     /**
      * 请求来源IP

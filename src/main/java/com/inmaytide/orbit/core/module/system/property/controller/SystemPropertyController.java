@@ -1,5 +1,6 @@
 package com.inmaytide.orbit.core.module.system.property.controller;
 
+import com.inmaytide.orbit.core.CoreBusinessType;
 import com.inmaytide.orbit.core.module.system.property.domain.SystemPropertyRequest;
 import com.inmaytide.orbit.core.module.system.property.domain.SystemPropertyVO;
 import com.inmaytide.orbit.core.module.system.property.service.SystemPropertyService;
@@ -52,7 +53,7 @@ public class SystemPropertyController {
 
     @GetMapping
     @Operation(summary = "查询指定租户的系统属性")
-    @OperationLog(operationType = OperationType.QUERY, resourceType = SystemPropertyService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.QUERY, businessType = CoreBusinessType.Codes.SYSTEM_PROPERTY)
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','TENANT_ADMIN')")
     public List<SystemPropertyVO> list(@RequestParam(required = false) String tenantId) {
         return service.list(tenantId);
@@ -60,7 +61,7 @@ public class SystemPropertyController {
 
     @PutMapping
     @Operation(summary = "新增或修改系统属性")
-    @OperationLog(operationType = OperationType.UPDATE, resourceType = SystemPropertyService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.UPDATE, businessType = CoreBusinessType.Codes.SYSTEM_PROPERTY)
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','TENANT_ADMIN')")
     public SystemPropertyVO save(@RequestBody @Validated SystemPropertyRequest request) {
         return service.save(request);
@@ -68,7 +69,7 @@ public class SystemPropertyController {
 
     @DeleteMapping("{id}")
     @Operation(summary = "删除系统属性")
-    @OperationLog(operationType = OperationType.DELETE, resourceType = SystemPropertyService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.DELETE, businessType = CoreBusinessType.Codes.SYSTEM_PROPERTY)
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','TENANT_ADMIN')")
     public AffectedResult delete(@PathVariable String id) {
         return service.delete(id);

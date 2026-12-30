@@ -1,5 +1,6 @@
 package com.inmaytide.orbit.core.module.operationlog.controller;
 
+import com.inmaytide.orbit.core.CoreBusinessType;
 import com.inmaytide.orbit.core.module.operationlog.domain.OperationLogQuery;
 import com.inmaytide.orbit.core.module.operationlog.domain.OperationLogVO;
 import com.inmaytide.orbit.core.module.operationlog.service.OperationLogService;
@@ -30,7 +31,7 @@ public class OperationLogController {
 
     @GetMapping
     @Operation(summary = "分页查询操作日志列表")
-    @OperationLog(operationType = OperationType.QUERY, resourceType = OperationLogService.RESOURCE_TYPE)
+    @OperationLog(operationType = OperationType.QUERY, businessType = CoreBusinessType.Codes.OPERATION_LOG)
     public PageResult<OperationLogVO> list(@ModelAttribute OperationLogQuery query) {
         return service.list(query);
     }

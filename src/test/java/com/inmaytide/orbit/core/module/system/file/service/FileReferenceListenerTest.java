@@ -48,7 +48,7 @@ class FileReferenceListenerTest {
         String eventId = "715171cd-a00c-4cfd-a812-353122335f70";
         String fileId = "00000000000000000000000000000001";
         var event = new FileReferenceEvent(UUID.fromString(eventId), "tenant", "DEVICE", "device",
-                "PHOTO", "rear", fileId, Instant.parse("2026-12-14T09:00:00Z"));
+                "PHOTO", "rear", fileId, Instant.parse("2026-12-14T09:00:00Z"), "inventory");
         when(references.recordReceipt(eventId)).thenReturn(1);
 
         listener.consume(JsonMapper.builder().build().writeValueAsString(event));

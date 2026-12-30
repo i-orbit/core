@@ -1,7 +1,7 @@
 # File references
 
 Core owns the reference history. A reference slot is identified by the tuple
-`tenantId, ownerType, ownerId, purpose, referenceKey`. Each slot has at most one
+`tenantId, businessType, businessId, purpose, referenceKey`. Each slot has at most one
 active file. Use a constant key such as `DEFAULT` for a single-file field and a
 stable item identifier for each file in a collection. The same file can appear
 in any number of slots.
@@ -15,9 +15,9 @@ in any number of slots.
    its existing table. Use the same MySQL data source and transaction manager
    for business writes and registration, the same Redis database as Core for
    file locks, and the same Kafka cluster for event delivery.
-3. Call `FileReferenceRegistration.set(tenantId, ownerType, ownerId, purpose,
+3. Call `FileReferenceRegistration.set(tenantId, businessType, businessId, purpose,
    referenceKey, fileId)` in the transaction that changes the business record.
-   Pass `null` to release the slot. Use a globally distinct `ownerType` for
+   Pass `null` to release the slot. Use a globally distinct `businessType` for
    each business entity type. Binding uses the current user's bearer token
    to validate file access in Core.
 The shared producer reserves each new binding in Core before the business
@@ -36,8 +36,9 @@ publish them in business commit order.
 {
   "eventId": "715171cd-a00c-4cfd-a812-353122335f70",
   "tenantId": "tenant-1",
-  "ownerType": "DEVICE",
-  "ownerId": "device-42",
+  "source": "inventory",
+  "businessType": "DEVICE",
+  "businessId": "device-42",
   "purpose": "PHOTO",
   "referenceKey": "front",
   "fileId": "00000000000000000000000000000001",
@@ -48,7 +49,7 @@ publish them in business commit order.
 Set `fileId` to the desired file to bind or replace the slot, or to JSON `null`
 to release it. Use a fresh UUID for each committed change and the same UUID
 for every retry of that change. Identifier fields accept ASCII letters, digits,
-underscores, hyphens, and dots. The maximum length is 32 for `ownerType` and 64
+underscores, hyphens, and dots. The maximum length is 32 for `businessType` and 64
 for the other slot fields. A file ID is 32 lowercase hexadecimal characters.
 
 The shared producer writes the outbox event in the same local transaction as the
